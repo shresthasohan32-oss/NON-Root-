@@ -1,6 +1,7 @@
 appId: com.kxnly.toolultimate
 productName: KxnLy Tool Ultimate
 copyright: Copyright © 2026 KxnLy Engineering
+publish: never
 directories:
   output: release
   buildResources: resources
