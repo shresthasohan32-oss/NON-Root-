@@ -1,0 +1,80 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --kxnly-font-display: 'Outfit', system-ui, sans-serif;
+    --kxnly-font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --kxnly-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--kxnly-font-sans);
+    background-color: #07050f;
+    color: #f1f5f9;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--kxnly-font-display);
+  }
+
+  code, pre, .font-mono {
+    font-family: var(--kxnly-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.kxnly-drag {
+  -webkit-app-region: drag;
+}
+
+.kxnly-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Subtle animated ambient glow for login & hardware bays */
+@keyframes kxnlyFloat {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(-10px) scale(1.03);
+    opacity: 0.7;
+  }
+}
+
+.animate-kxnly-ambient {
+  animation: kxnlyFloat 8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kxnly-ambient,
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+}
+
+/* Sleek dark scrollbar */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(15, 10, 30, 0.6);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(34, 211, 238, 0.5);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "KxnLy Tool Ultimate",
+  "description": "Advanced Android PC Servicing Suite with real ADB, Fastboot, Scrcpy, APK inspection, partition verification, and local SQLite telemetry.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

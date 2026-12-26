@@ -1,0 +1,36 @@
+appId: com.kxnly.toolultimate
+productName: KxnLy Tool Ultimate
+copyright: Copyright © 2026 KxnLy Engineering
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - node_modules/**/*
+  - "!node_modules/.cache/**/*"
+  - "!node_modules/vite/**/*"
+  - "!node_modules/@vitejs/**/*"
+  - "!node_modules/tailwindcss/**/*"
+  - "!node_modules/@tailwindcss/**/*"
+  - "!node_modules/typescript/**/*"
+  - "!node_modules/tsx/**/*"
+  - "!node_modules/esbuild/**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  artifactName: KxnLy-Tool-Ultimate-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+portable:
+  artifactName: KxnLy-Tool-Ultimate-${version}-win-x64-Portable.${ext}
