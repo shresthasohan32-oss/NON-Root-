@@ -175,6 +175,7 @@ export function createApiApp(): Express {
   const stagedRegistry = new Map<string, { filePath: string; originalName: string; size: number }>();
 
   const upload = multer({
+    defParamCharset: 'utf8',
     storage: multer.diskStorage({
       destination: (_req, _file, cb) => {
         cb(null, getStagingDir());

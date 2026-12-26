@@ -20,14 +20,20 @@ export function validateDeviceSerial(serial: string): string {
 }
 
 export function validateRemoteDestination(dest: string): string {
-  const cleaned = dest.trim().replace(/\\/g, '/');
+  const cleaned = dest.trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   if (!cleaned || cleaned.includes('\0') || cleaned.includes('..')) {
     throw new Error('Invalid destination path.');
   }
-  if (!cleaned.startsWith('/sdcard/') && cleaned !== '/sdcard' && !cleaned.startsWith('/data/local/tmp/')) {
-    throw new Error('Destination must be inside /sdcard/ or /data/local/tmp/.');
+  const allowed =
+    cleaned.startsWith('/sdcard/') ||
+    cleaned === '/sdcard' ||
+    cleaned.startsWith('/storage/emulated/0/') ||
+    cleaned === '/storage/emulated/0' ||
+    cleaned.startsWith('/data/local/tmp/');
+  if (!allowed) {
+    throw new Error('Destination must be inside /sdcard/, /storage/emulated/0/, or /data/local/tmp/.');
   }
-  if (/[;&|$`><]/.test(cleaned)) {
+  if (/[;&|$`><'"]/.test(cleaned)) {
     throw new Error('Destination path contains disallowed characters.');
   }
   return cleaned;
@@ -393,57 +399,93 @@ export async function pushFileToDevice(
   const remoteTarget = destDir.endsWith('/') ? `${destDir}${safeBaseName}` : `${destDir}/${safeBaseName}`;
 
   const adb = await requireAdb();
-  emitLog('command', 'Transfer', `adb -s ${serial} push "${safeBaseName}" "${remoteTarget}"`);
+  const standardDirs = new Set([
+    '/sdcard',
+    '/sdcard/',
+    '/sdcard/Download',
+    '/sdcard/Download/',
+    '/sdcard/Documents',
+    '/sdcard/Documents/',
+    '/storage/emulated/0',
+    '/storage/emulated/0/',
+    '/storage/emulated/0/Download',
+    '/storage/emulated/0/Download/',
+    '/data/local/tmp',
+    '/data/local/tmp/',
+  ]);
+  // Ensure nested custom destination directories exist on the device before pushing
+  if (!standardDirs.has(destDir)) {
+    await runBinary(adb, ['-s', serial, 'shell', `mkdir -p '${destDir}'`], 6000);
+  }
 
-  return new Promise((resolve) => {
-    let settled = false;
-    const child = spawnBinary(adb, ['-s', serial, 'push', '-p', localFile, remoteTarget]);
-    let combined = '';
+  const runPushAttempt = (disableCompression: boolean) =>
+    new Promise<{ ok: boolean; output: string; unknownFlag: boolean }>((resolve) => {
+      let settled = false;
+      const pushArgs = disableCompression
+        ? ['-s', serial, 'push', '-Z', localFile, remoteTarget]
+        : ['-s', serial, 'push', localFile, remoteTarget];
+      emitLog('command', 'Transfer', `adb ${pushArgs.slice(0, 4).join(' ')} "${safeBaseName}" "${remoteTarget}"`);
+      const child = spawnBinary(adb, pushArgs);
+      let combined = '';
 
-    const finish = (ok: boolean, output: string) => {
-      if (settled) return;
-      settled = true;
-      const durationMs = Date.now() - started;
-      emitLog(
-        ok ? 'success' : 'error',
-        'Transfer',
-        `${safeBaseName} -> ${remoteTarget}: ${output}`
-      );
-      recordOperation({
-        operationName: `Push ${safeBaseName}`,
-        category: 'File Transfer',
-        deviceSerial: serial,
-        deviceModel: serial,
-        status: ok ? 'success' : 'error',
-        errorMessage: ok ? null : output,
-        durationMs,
-        details: remoteTarget,
+      const finishAttempt = (ok: boolean, output: string, unknownFlag: boolean) => {
+        if (settled) return;
+        settled = true;
+        resolve({ ok, output, unknownFlag });
+      };
+
+      const handleChunk = (chunk: Buffer) => {
+        const text = chunk.toString();
+        combined += text;
+        const pctMatch = text.match(/(\d{1,3})%/);
+        const speedMatch = text.match(/(\d+(?:\.\d+)?\s*[KMG]?B\/s)/i);
+        if (pctMatch && onProgress) {
+          onProgress(Math.min(100, Number(pctMatch[1])), speedMatch ? speedMatch[1] : '');
+        }
+      };
+
+      child.stdout.on('data', handleChunk);
+      child.stderr.on('data', handleChunk);
+      child.on('error', (err) => {
+        finishAttempt(false, err.message || 'Failed to launch adb push.', false);
       });
-      resolve({ ok, remotePath: remoteTarget, output, durationMs });
-    };
 
-    const handleChunk = (chunk: Buffer) => {
-      const text = chunk.toString();
-      combined += text;
-      const pctMatch = text.match(/(\d{1,3})%/);
-      const speedMatch = text.match(/(\d+(?:\.\d+)?\s*[KMG]?B\/s)/i);
-      if (pctMatch && onProgress) {
-        onProgress(Math.min(100, Number(pctMatch[1])), speedMatch ? speedMatch[1] : '');
-      }
-    };
-
-    child.stdout.on('data', handleChunk);
-    child.stderr.on('data', handleChunk);
-    child.on('error', (err) => {
-      finish(false, err.message || 'Failed to launch adb push.');
+      child.on('close', (code) => {
+        const output = combined.trim() || (code === 0 ? 'Transfer completed.' : 'Transfer failed.');
+        const unknownFlag = disableCompression && /unknown option|invalid option/i.test(output);
+        const hasAdbError =
+          /\b(adb:\s*error:|failed to copy|unknown option|no devices\/emulators found|device unauthorized|device offline|read-only file system|permission denied)\b/i.test(
+            output
+          );
+        const pushedZero = /\b0\s+files?\s+pushed\b/i.test(output);
+        const ok = code === 0 && !hasAdbError && !pushedZero;
+        finishAttempt(ok, output, unknownFlag);
+      });
     });
 
-    child.on('close', (code) => {
-      const ok = code === 0;
-      const output = combined.trim() || (ok ? 'Transfer completed.' : 'Transfer failed.');
-      finish(ok, output);
-    });
+  // Use -Z (no compression) by default so large ZIP/APK/IMG files stream at full USB speed
+  let result = await runPushAttempt(true);
+  if (result.unknownFlag) {
+    result = await runPushAttempt(false);
+  }
+
+  const durationMs = Date.now() - started;
+  emitLog(
+    result.ok ? 'success' : 'error',
+    'Transfer',
+    `${safeBaseName} -> ${remoteTarget}: ${result.output}`
+  );
+  recordOperation({
+    operationName: `Push ${safeBaseName}`,
+    category: 'File Transfer',
+    deviceSerial: serial,
+    deviceModel: serial,
+    status: result.ok ? 'success' : 'error',
+    errorMessage: result.ok ? null : result.output,
+    durationMs,
+    details: remoteTarget,
   });
+  return { ok: result.ok, remotePath: remoteTarget, output: result.output, durationMs };
 }
 
 export async function installApkOnDevice(

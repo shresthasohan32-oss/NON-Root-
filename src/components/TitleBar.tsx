@@ -1,20 +1,6 @@
 import { useState } from 'react';
 import { LogOut, Maximize2, Minimize2, Minus, Smartphone, TerminalSquare, X } from 'lucide-react';
 
-declare global {
-  interface Window {
-    kxnlyDesktop?: {
-      isDesktop: boolean;
-      platform: string;
-      windowControls: {
-        minimize: () => Promise<void>;
-        maximize: () => Promise<boolean>;
-        close: () => Promise<void>;
-      };
-    };
-  }
-}
-
 interface TitleBarProps {
   operatorName: string | null;
   connectedModel?: string | null;

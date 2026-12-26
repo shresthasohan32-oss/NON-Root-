@@ -61,8 +61,8 @@ let mainWindow: BrowserWindow | null = null;
 let embeddedServer: Server | null = null;
 let activeDesktopSessionToken: string | null = null;
 
-function requireDesktopAuth(): string {
-  const validation = validateSessionToken(activeDesktopSessionToken);
+function requireDesktopAuth(token?: string | null): string {
+  const validation = validateSessionToken(token || activeDesktopSessionToken);
   if (!validation.valid || !validation.username) {
     throw new Error('Authentication required.');
   }
@@ -82,6 +82,7 @@ async function startEmbeddedLoopbackServer(distDir: string): Promise<string> {
 
   return new Promise((resolve, reject) => {
     const server = apiApp.listen(0, '127.0.0.1', () => {
+      server.requestTimeout = 0;
       embeddedServer = server;
       const addr = server.address() as AddressInfo | null;
       if (!addr) {
@@ -202,9 +203,14 @@ ipcMain.handle(
   'dialog:pickFile',
   async (
     _e: IpcMainInvokeEvent,
-    options: { title?: string; filters?: Array<{ name: string; extensions: string[] }>; multi?: boolean }
+    options: {
+      title?: string;
+      filters?: Array<{ name: string; extensions: string[] }>;
+      multi?: boolean;
+      token?: string | null;
+    }
   ) => {
-    requireDesktopAuth();
+    requireDesktopAuth(options.token);
     if (!mainWindow) return [];
     const result = await dialog.showOpenDialog(mainWindow, {
       title: options.title || 'Select File',
@@ -396,9 +402,27 @@ ipcMain.handle('scrcpy:stop', async () => {
 
 ipcMain.handle(
   'files:pushLocal',
-  async (_e: IpcMainInvokeEvent, serial: string, localPath: string, destination: string) => {
-    requireDesktopAuth();
-    return pushFileToDevice(serial, localPath, path.basename(localPath), destination, undefined, false);
+  async (
+    _e: IpcMainInvokeEvent,
+    payload: { serial: string; localPath: string; destination: string; token?: string | null }
+  ) => {
+    requireDesktopAuth(payload.token);
+    return pushFileToDevice(
+      payload.serial,
+      payload.localPath,
+      path.basename(payload.localPath),
+      payload.destination,
+      (pct, speedText) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('kxnly:transferProgress', {
+            localPath: payload.localPath,
+            pct,
+            speedText,
+          });
+        }
+      },
+      false
+    );
   }
 );
 
