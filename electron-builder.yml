@@ -17,6 +17,11 @@ files:
   - "!node_modules/typescript/**/*"
   - "!node_modules/tsx/**/*"
   - "!node_modules/esbuild/**/*"
+extraResources:
+  - from: resources/platform-tools
+    to: platform-tools
+  - from: resources/scrcpy
+    to: scrcpy
 win:
   target:
     - target: nsis

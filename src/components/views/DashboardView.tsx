@@ -25,19 +25,21 @@ import { api } from '../../lib/api';
 
 interface DashboardViewProps {
   adbAvailable: boolean;
+  fastbootAvailable: boolean;
   adbError: string | null;
   adbDevices: AdbDeviceSummary[];
   fastbootDevices: FastbootDeviceSummary[];
   selectedSerial: string | null;
   deviceDetails: DeviceDetails | null;
   loadingDetails: boolean;
-  onRefresh: () => Promise<void>;
+  onRefresh: (manual?: boolean) => Promise<void>;
   onNavigate: (section: NavSectionId) => void;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
 export function DashboardView({
   adbAvailable,
+  fastbootAvailable,
   adbError,
   adbDevices,
   fastbootDevices,
@@ -118,7 +120,7 @@ export function DashboardView({
           </button>
           <button
             type="button"
-            onClick={() => onRefresh()}
+            onClick={() => void onRefresh(true)}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 hover:from-purple-500 hover:to-cyan-400 text-sm font-semibold text-white transition-all cursor-pointer whitespace-nowrap"
           >
             <RefreshCw className={`w-4 h-4 ${loadingDetails ? 'animate-spin' : ''}`} />
@@ -303,8 +305,20 @@ export function DashboardView({
               </div>
               <div className="p-3 rounded-xl bg-[#07050f]/80 border border-purple-500/15">
                 <div className="text-slate-400">Fastboot</div>
-                <div className={`mt-1 font-semibold ${isFastbootConnected ? 'text-cyan-300' : 'text-slate-300'}`}>
-                  {isFastbootConnected ? `${fastbootDevices.length} Active` : 'Standby'}
+                <div
+                  className={`mt-1 font-semibold ${
+                    isFastbootConnected
+                      ? 'text-cyan-300'
+                      : fastbootAvailable
+                      ? 'text-emerald-400'
+                      : 'text-amber-300'
+                  }`}
+                >
+                  {isFastbootConnected
+                    ? `${fastbootDevices.length} Active`
+                    : fastbootAvailable
+                    ? 'Ready'
+                    : 'Missing'}
                 </div>
               </div>
             </div>
@@ -421,6 +435,12 @@ export function DashboardView({
               </div>
             </div>
 
+            {!adbAvailable ? (
+              <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-200">
+                ADB executable is not available on this host. Check <button type="button" onClick={() => { setConnectModalOpen(false); onNavigate('drivers-tools'); }} className="underline font-semibold text-white cursor-pointer">Drivers &amp; Tools</button> before connecting.
+              </div>
+            ) : null}
+
             <div className="flex items-center justify-end gap-2.5 pt-2">
               <button
                 type="button"
@@ -432,7 +452,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => {
-                  onRefresh();
+                  void onRefresh(true);
                   setConnectModalOpen(false);
                 }}
                 className="px-4 py-2 rounded-xl bg-purple-600/25 border border-purple-400/35 text-xs font-medium text-purple-100 hover:bg-purple-600/35 cursor-pointer"
@@ -442,7 +462,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={handleWirelessConnect}
-                disabled={connecting}
+                disabled={connecting || !adbAvailable}
                 className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
               >
                 {connecting ? 'Connecting...' : 'Connect TCP/IP'}

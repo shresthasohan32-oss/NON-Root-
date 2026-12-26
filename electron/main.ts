@@ -72,7 +72,11 @@ function requireDesktopAuth(): string {
 async function startEmbeddedLoopbackServer(distDir: string): Promise<string> {
   const apiApp = createApiApp();
   apiApp.use(express.static(distDir));
-  apiApp.get('*', (_req, res) => {
+  apiApp.get('*', (req, res) => {
+    if (req.path.startsWith('/api/')) {
+      res.status(404).json({ error: 'API endpoint not found.' });
+      return;
+    }
     res.sendFile(path.join(distDir, 'index.html'));
   });
 
@@ -394,7 +398,7 @@ ipcMain.handle(
   'files:pushLocal',
   async (_e: IpcMainInvokeEvent, serial: string, localPath: string, destination: string) => {
     requireDesktopAuth();
-    return pushFileToDevice(serial, localPath, path.basename(localPath), destination);
+    return pushFileToDevice(serial, localPath, path.basename(localPath), destination, undefined, false);
   }
 );
 
@@ -406,7 +410,7 @@ ipcMain.handle(
   'apk:installLocal',
   async (_e: IpcMainInvokeEvent, serial: string, localPath: string, reinstall: boolean) => {
     requireDesktopAuth();
-    return installApkOnDevice(serial, localPath, path.basename(localPath), reinstall);
+    return installApkOnDevice(serial, localPath, path.basename(localPath), reinstall, false);
   }
 );
 

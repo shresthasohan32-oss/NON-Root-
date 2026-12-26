@@ -179,6 +179,7 @@ export interface BinaryToolInfo {
 export interface ToolsDiagnostics {
   platform: string;
   arch: string;
+  isCloudSandbox: boolean;
   adb: BinaryToolInfo;
   fastboot: BinaryToolInfo;
   scrcpy: BinaryToolInfo;

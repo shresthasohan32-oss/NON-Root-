@@ -71,8 +71,12 @@ function parseCookies(req: Request): Record<string, string> {
     const idx = part.indexOf('=');
     if (idx > 0) {
       const key = part.slice(0, idx).trim();
-      const val = decodeURIComponent(part.slice(idx + 1).trim());
-      out[key] = val;
+      const rawVal = part.slice(idx + 1).trim();
+      try {
+        out[key] = decodeURIComponent(rawVal);
+      } catch {
+        out[key] = rawVal;
+      }
     }
   }
   return out;
@@ -785,6 +789,26 @@ export function createApiApp(): Express {
       `Cleared staging cache (${result.removedFiles} files, ${result.freedBytes} bytes).`
     );
     res.json(result);
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    const message =
+      err instanceof multer.MulterError
+        ? err.code === 'LIMIT_FILE_SIZE'
+          ? 'Uploaded file exceeds the 512 MB limit.'
+          : err.message
+        : err instanceof Error
+        ? err.message
+        : 'Internal server error.';
+    const status =
+      err instanceof multer.MulterError
+        ? 400
+        : (err as { status?: number })?.status && (err as { status?: number }).status! < 500
+        ? (err as { status: number }).status
+        : 500;
+    if (!res.headersSent) {
+      res.status(status).json({ error: message });
+    }
   });
 
   return app;

@@ -52,6 +52,30 @@
   animation: kxnlyFloat 8s ease-in-out infinite;
 }
 
+[data-animations="off"] .animate-kxnly-ambient,
+[data-animations="off"] .animate-pulse,
+[data-animations="off"] .animate-spin,
+[data-animations="off"] * {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+[data-accent="neon-pink"] {
+  --kxnly-accent: #f472b6;
+  --kxnly-accent-glow: rgba(244, 114, 182, 0.35);
+}
+
+[data-accent="emerald-cyan"] {
+  --kxnly-accent: #34d399;
+  --kxnly-accent-glow: rgba(52, 211, 153, 0.35);
+}
+
+[data-accent="cyan-violet"] {
+  --kxnly-accent: #22d3ee;
+  --kxnly-accent-glow: rgba(34, 211, 238, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-kxnly-ambient,
   .animate-pulse,

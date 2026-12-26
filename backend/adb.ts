@@ -42,6 +42,17 @@ export function ensureStagingFile(filePath: string): string {
   return resolved;
 }
 
+function ensureLocalFile(filePath: string): string {
+  if (!filePath || filePath.includes('\0')) {
+    throw new Error('Invalid local file path.');
+  }
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+    throw new Error('Selected local file does not exist.');
+  }
+  return resolved;
+}
+
 async function requireAdb(): Promise<string> {
   const info = await resolveToolPath('adb');
   if (!info.available || !info.resolvedPath) {
@@ -280,7 +291,7 @@ export async function detectRootAndModules(serialInput: string): Promise<RootDet
     runBinary(adb, ['-s', serial, 'shell', 'magisk', '-v'], 5000),
     runBinary(adb, ['-s', serial, 'shell', '/data/adb/ksud', '-V'], 5000),
     runBinary(adb, ['-s', serial, 'shell', '/data/adb/apd', '-V'], 5000),
-    runBinary(adb, ['-s', serial, 'shell', 'su', '-c', 'ls /data/adb/modules'], 5000),
+    runBinary(adb, ['-s', serial, 'shell', "su -c 'ls /data/adb/modules'"], 5000),
   ]);
 
   const suPath = whichSu.exitCode === 0 && whichSu.stdout.trim() ? whichSu.stdout.trim() : null;
@@ -306,8 +317,8 @@ export async function detectRootAndModules(serialInput: string): Promise<RootDet
 
     for (const dir of dirs.slice(0, 32)) {
       const [propRes, disableRes] = await Promise.all([
-        runBinary(adb, ['-s', serial, 'shell', 'su', '-c', `cat /data/adb/modules/${dir}/module.prop`], 4000),
-        runBinary(adb, ['-s', serial, 'shell', 'su', '-c', `test -f /data/adb/modules/${dir}/disable && echo 1 || echo 0`], 4000),
+        runBinary(adb, ['-s', serial, 'shell', `su -c 'cat /data/adb/modules/${dir}/module.prop'`], 4000),
+        runBinary(adb, ['-s', serial, 'shell', `su -c 'test -f /data/adb/modules/${dir}/disable && echo 1 || echo 0'`], 4000),
       ]);
       const kv: Record<string, string> = {};
       for (const line of propRes.stdout.split(/\r?\n/)) {
@@ -371,11 +382,12 @@ export async function pushFileToDevice(
   stagedPath: string,
   originalFileName: string,
   remoteDestDir: string,
-  onProgress?: (pct: number, speedText: string) => void
+  onProgress?: (pct: number, speedText: string) => void,
+  enforceStaging = true
 ): Promise<{ ok: boolean; remotePath: string; output: string; durationMs: number }> {
   const started = Date.now();
   const serial = validateDeviceSerial(serialInput);
-  const localFile = ensureStagingFile(stagedPath);
+  const localFile = enforceStaging ? ensureStagingFile(stagedPath) : ensureLocalFile(stagedPath);
   const destDir = validateRemoteDestination(remoteDestDir);
   const safeBaseName = path.basename(originalFileName).replace(/[;&|$`><\0]/g, '_');
   const remoteTarget = destDir.endsWith('/') ? `${destDir}${safeBaseName}` : `${destDir}/${safeBaseName}`;
@@ -384,26 +396,14 @@ export async function pushFileToDevice(
   emitLog('command', 'Transfer', `adb -s ${serial} push "${safeBaseName}" "${remoteTarget}"`);
 
   return new Promise((resolve) => {
+    let settled = false;
     const child = spawnBinary(adb, ['-s', serial, 'push', '-p', localFile, remoteTarget]);
     let combined = '';
 
-    const handleChunk = (chunk: Buffer) => {
-      const text = chunk.toString();
-      combined += text;
-      const pctMatch = text.match(/(\d{1,3})%/);
-      const speedMatch = text.match(/(\d+(?:\.\d+)?\s*[KMG]?B\/s)/i);
-      if (pctMatch && onProgress) {
-        onProgress(Math.min(100, Number(pctMatch[1])), speedMatch ? speedMatch[1] : '');
-      }
-    };
-
-    child.stdout.on('data', handleChunk);
-    child.stderr.on('data', handleChunk);
-
-    child.on('close', (code) => {
+    const finish = (ok: boolean, output: string) => {
+      if (settled) return;
+      settled = true;
       const durationMs = Date.now() - started;
-      const ok = code === 0;
-      const output = combined.trim() || (ok ? 'Transfer completed.' : 'Transfer failed.');
       emitLog(
         ok ? 'success' : 'error',
         'Transfer',
@@ -420,6 +420,28 @@ export async function pushFileToDevice(
         details: remoteTarget,
       });
       resolve({ ok, remotePath: remoteTarget, output, durationMs });
+    };
+
+    const handleChunk = (chunk: Buffer) => {
+      const text = chunk.toString();
+      combined += text;
+      const pctMatch = text.match(/(\d{1,3})%/);
+      const speedMatch = text.match(/(\d+(?:\.\d+)?\s*[KMG]?B\/s)/i);
+      if (pctMatch && onProgress) {
+        onProgress(Math.min(100, Number(pctMatch[1])), speedMatch ? speedMatch[1] : '');
+      }
+    };
+
+    child.stdout.on('data', handleChunk);
+    child.stderr.on('data', handleChunk);
+    child.on('error', (err) => {
+      finish(false, err.message || 'Failed to launch adb push.');
+    });
+
+    child.on('close', (code) => {
+      const ok = code === 0;
+      const output = combined.trim() || (ok ? 'Transfer completed.' : 'Transfer failed.');
+      finish(ok, output);
     });
   });
 }
@@ -428,11 +450,12 @@ export async function installApkOnDevice(
   serialInput: string,
   stagedPath: string,
   originalFileName: string,
-  reinstall = true
+  reinstall = true,
+  enforceStaging = true
 ): Promise<{ ok: boolean; output: string; durationMs: number }> {
   const started = Date.now();
   const serial = validateDeviceSerial(serialInput);
-  const localApk = ensureStagingFile(stagedPath);
+  const localApk = enforceStaging ? ensureStagingFile(stagedPath) : ensureLocalFile(stagedPath);
   const adb = await requireAdb();
 
   const args = ['-s', serial, 'install'];

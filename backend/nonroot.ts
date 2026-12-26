@@ -51,6 +51,12 @@ function cleanSettingValue(raw: string): string {
   return v;
 }
 
+function hasAndroidCommandFailure(stdout: string, stderr: string): boolean {
+  return /\b(SecurityException|Permission Denial|Exception occurred|Failure\s*\[|Error:|not found|Unknown package|Cannot find)\b/i.test(
+    `${stdout}\n${stderr}`
+  );
+}
+
 export async function getNonRootNetworkInfo(serialInput: string): Promise<NonRootNetworkInfo> {
   const serial = validateDeviceSerial(serialInput);
   const adb = await requireAdb();
@@ -101,11 +107,21 @@ export async function getNonRootNetworkInfo(serialInput: string): Promise<NonRoo
 
   const rawProxy = cleanSettingValue(proxyRes.stdout);
 
+  if (
+    wifiOnRes.exitCode !== 0 &&
+    dataOnRes.exitCode !== 0 &&
+    ipRes.exitCode !== 0
+  ) {
+    throw new Error(
+      (wifiOnRes.stderr || ipRes.stderr || 'Failed to read device network state via ADB.').trim()
+    );
+  }
+
   return {
     serial,
-    wifiEnabled: cleanSettingValue(wifiOnRes.stdout) !== '0',
-    mobileDataEnabled: cleanSettingValue(dataOnRes.stdout) !== '0',
-    airplaneMode: cleanSettingValue(airplaneRes.stdout) === '1',
+    wifiEnabled: wifiOnRes.exitCode === 0 && cleanSettingValue(wifiOnRes.stdout) === '1',
+    mobileDataEnabled: dataOnRes.exitCode === 0 && cleanSettingValue(dataOnRes.stdout) === '1',
+    airplaneMode: airplaneRes.exitCode === 0 && cleanSettingValue(airplaneRes.stdout) === '1',
     wifiSsid,
     linkSpeedMbps,
     privateDnsMode,
@@ -150,7 +166,8 @@ export async function setPrivateDns(
     specOutput = (specRes.stdout || specRes.stderr).trim();
   }
 
-  const ok = modeRes.exitCode === 0 && specOk;
+  const modeFailed = modeRes.exitCode !== 0 || hasAndroidCommandFailure(modeRes.stdout, modeRes.stderr);
+  const ok = !modeFailed && specOk;
   const output =
     (modeRes.stdout || modeRes.stderr || specOutput).trim() ||
     (mode === 'hostname'
@@ -186,7 +203,7 @@ export async function toggleNetworkRadio(
   const action = enabled ? 'enable' : 'disable';
   emitLog('command', 'NonRoot-Net', `adb -s ${serial} shell svc ${radio} ${action}`);
   const res = await runBinary(adb, ['-s', serial, 'shell', 'svc', radio, action], 8000);
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
   const output = (res.stdout || res.stderr).trim() || `${radio.toUpperCase()} ${action}d.`;
 
   emitLog(ok ? 'success' : 'error', 'NonRoot-Net', output);
@@ -230,7 +247,7 @@ export async function setHttpProxy(
     ['-s', serial, 'shell', 'settings', 'put', 'global', 'http_proxy', targetValue],
     6000
   );
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
   const output =
     (res.stdout || res.stderr).trim() ||
     (targetValue === ':0' ? 'Global HTTP proxy cleared.' : `Global HTTP proxy set to ${targetValue}.`);
@@ -345,10 +362,10 @@ export async function applyAnimationScales(
     runBinary(adb, ['-s', serial, 'shell', 'settings', 'put', 'global', 'transition_animation_scale', scale], 5000),
     runBinary(adb, ['-s', serial, 'shell', 'settings', 'put', 'global', 'animator_duration_scale', scale], 5000),
   ]);
-  const ok = results.every((r) => r.exitCode === 0);
+  const ok = results.every((r) => r.exitCode === 0 && !hasAndroidCommandFailure(r.stdout, r.stderr));
   const output = ok
     ? `All animation scales set to ${scale}x (no root required).`
-    : results.map((r) => r.stderr).filter(Boolean).join('; ') || 'Failed to update animation scales.';
+    : results.map((r) => r.stderr || r.stdout).filter(Boolean).join('; ') || 'Failed to update animation scales.';
 
   emitLog(ok ? 'success' : 'error', 'NonRoot-Tweak', output);
   recordOperation({
@@ -407,7 +424,7 @@ export async function applyDisplayTweak(
   }
 
   const res = await runBinary(adb, args, 8000);
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
   const output = (res.stdout || res.stderr).trim() || `${label} applied.`;
 
   emitLog(ok ? 'success' : 'error', 'NonRoot-Tweak', output);
@@ -448,7 +465,7 @@ export async function runNonRootMaintenance(
 
   emitLog('command', 'NonRoot-Maint', `adb ${args.join(' ')}`);
   const res = await runBinary(adb, args, timeout);
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
   const output = (res.stdout || res.stderr).trim() || `${label} completed.`;
 
   emitLog(ok ? 'success' : 'warning', 'NonRoot-Maint', output);
@@ -532,7 +549,7 @@ export async function manageNonRootPackage(
   emitLog('command', 'NonRoot-App', `adb ${args.join(' ')}`);
   const res = await runBinary(adb, args, 8000);
   const output = (res.stdout || res.stderr).trim() || `${label} executed.`;
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
 
   emitLog(ok ? 'success' : 'error', 'NonRoot-App', output);
   recordOperation({
@@ -567,7 +584,7 @@ export async function grantNonRootPermission(
   emitLog('command', 'NonRoot-Perm', `adb ${args.join(' ')}`);
   const res = await runBinary(adb, args, 8000);
   const output = (res.stdout || res.stderr).trim() || `Granted ${perm} to ${pkg}.`;
-  const ok = res.exitCode === 0;
+  const ok = res.exitCode === 0 && !hasAndroidCommandFailure(res.stdout, res.stderr);
 
   emitLog(ok ? 'success' : 'error', 'NonRoot-Perm', output);
   recordOperation({

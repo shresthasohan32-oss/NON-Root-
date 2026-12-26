@@ -186,6 +186,18 @@ export function SettingsView({
                 className="w-full px-3.5 py-2 rounded-xl bg-[#07050f] border border-purple-500/25 font-mono text-xs text-white"
               />
             </div>
+            <div>
+              <label className="block text-xs text-slate-300 mb-1">
+                Default Device Transfer Directory
+              </label>
+              <input
+                type="text"
+                value={draft.defaultTransferDest}
+                onChange={(e) => setDraft({ ...draft, defaultTransferDest: e.target.value })}
+                placeholder="/sdcard/Download/"
+                className="w-full px-3.5 py-2 rounded-xl bg-[#07050f] border border-purple-500/25 font-mono text-xs text-cyan-300"
+              />
+            </div>
           </div>
         </div>
 

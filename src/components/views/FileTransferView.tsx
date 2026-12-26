@@ -1,4 +1,4 @@
-import { type DragEvent, useState } from 'react';
+import { type DragEvent, useEffect, useState } from 'react';
 import { CheckCircle2, FileUp, FolderUp, Trash2, XCircle } from 'lucide-react';
 import { api } from '../../lib/api';
 
@@ -33,6 +33,12 @@ export function FileTransferView({
   const [queue, setQueue] = useState<QueuedTransfer[]>([]);
   const [dragging, setDragging] = useState(false);
   const [transferringAll, setTransferringAll] = useState(false);
+
+  useEffect(() => {
+    if (defaultDestination) {
+      setDestination(defaultDestination);
+    }
+  }, [defaultDestination]);
 
   const enqueueFiles = (files: FileList | File[]) => {
     const additions: QueuedTransfer[] = Array.from(files).map((file) => ({

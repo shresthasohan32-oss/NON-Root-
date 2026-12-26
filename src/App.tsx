@@ -27,7 +27,7 @@ import { RootModulesView } from './components/views/RootModulesView';
 import { ScreenMirroringView } from './components/views/ScreenMirroringView';
 import { SettingsView } from './components/views/SettingsView';
 import { TerminalView } from './components/views/TerminalView';
-import { api, getMemoryToken } from './lib/api';
+import { api } from './lib/api';
 
 const DEFAULT_CLIENT_SETTINGS: AppSettings = {
   theme: 'obsidian-violet',
@@ -55,6 +55,7 @@ export default function App() {
 
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_CLIENT_SETTINGS);
   const [adbAvailable, setAdbAvailable] = useState(true);
+  const [fastbootAvailable, setFastbootAvailable] = useState(true);
   const [adbError, setAdbError] = useState<string | null>(null);
   const [adbDevices, setAdbDevices] = useState<AdbDeviceSummary[]>([]);
   const [fastbootDevices, setFastbootDevices] = useState<FastbootDeviceSummary[]>([]);
@@ -96,7 +97,7 @@ export default function App() {
       );
   }, []);
 
-  const refreshDevices = useCallback(async () => {
+  const refreshDevices = useCallback(async (manual = false) => {
     setLoadingDevices(true);
     try {
       const [adbRes, fbRes] = await Promise.all([
@@ -104,6 +105,7 @@ export default function App() {
         api.listFastbootDevices(),
       ]);
       setAdbAvailable(adbRes.adbAvailable);
+      setFastbootAvailable(fbRes.fastbootAvailable);
       setAdbError(adbRes.error);
       setAdbDevices(adbRes.devices);
       setFastbootDevices(fbRes.devices);
@@ -129,8 +131,20 @@ export default function App() {
         const authorized = adbRes.devices.find((d) => d.state === 'device');
         return authorized ? authorized.serial : adbRes.devices[0]?.serial || null;
       });
-    } catch {
-      // handled silently during background poll
+
+      if (manual) {
+        if (!adbRes.adbAvailable) {
+          notify('warning', 'ADB Not Installed', adbRes.error || 'Open Drivers & Tools to check host readiness.');
+        } else if (adbRes.devices.length === 0 && fbRes.devices.length === 0) {
+          notify('info', 'No Devices Found', 'Check USB cable, USB Debugging authorization, or Drivers & Tools.');
+        } else {
+          notify('success', 'Device Scan Complete', `ADB: ${adbRes.devices.length} · Fastboot: ${fbRes.devices.length}`);
+        }
+      }
+    } catch (err) {
+      if (manual) {
+        notify('error', 'Device Scan Failed', (err as Error).message);
+      }
     } finally {
       setLoadingDevices(false);
     }
@@ -155,27 +169,39 @@ export default function App() {
     refreshHistory();
     refreshDevices();
 
-    const pollTimer = setInterval(refreshDevices, 6000);
+    const pollTimer = setInterval(() => {
+      void refreshDevices(false);
+    }, 6000);
 
     let es: EventSource | null = null;
+    let logPoll: ReturnType<typeof setInterval> | null = null;
+
+    const startLogPolling = () => {
+      if (logPoll) return;
+      logPoll = setInterval(() => {
+        api.getLogs().then((r) => !cancelled && setLogs(r.logs)).catch(() => {});
+      }, 3000);
+    };
+
     if (session.rememberLogin) {
       es = new EventSource('/api/logs/stream', { withCredentials: true });
       es.onmessage = (ev) => {
         try {
           const entry = JSON.parse(ev.data) as LogEntry;
-          setLogs((prev) => [...prev.slice(-399), entry]);
+          setLogs((prev) => {
+            if (prev.some((existing) => existing.id === entry.id)) return prev;
+            return [...prev.slice(-399), entry];
+          });
         } catch {
           // ignore malformed chunk
         }
       };
+      es.onerror = () => {
+        startLogPolling();
+      };
+    } else {
+      startLogPolling();
     }
-
-    const logPoll =
-      !session.rememberLogin || getMemoryToken()
-        ? setInterval(() => {
-            api.getLogs().then((r) => !cancelled && setLogs(r.logs)).catch(() => {});
-          }, 3000)
-        : null;
 
     return () => {
       cancelled = true;
@@ -185,14 +211,12 @@ export default function App() {
     };
   }, [session?.authenticated, session?.rememberLogin, refreshDevices, refreshHistory]);
 
-  // Fetch detailed properties whenever selected authorized ADB device changes
+  const selectedDeviceState =
+    adbDevices.find((d) => d.serial === selectedSerial)?.state ?? null;
+
+  // Fetch detailed properties whenever selected authorized ADB device or its state changes
   useEffect(() => {
-    if (!session?.authenticated || !selectedSerial) {
-      setDeviceDetails(null);
-      return;
-    }
-    const target = adbDevices.find((d) => d.serial === selectedSerial);
-    if (!target || target.state !== 'device') {
+    if (!session?.authenticated || !selectedSerial || selectedDeviceState !== 'device') {
       setDeviceDetails(null);
       return;
     }
@@ -210,7 +234,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [session?.authenticated, selectedSerial, adbDevices]);
+  }, [session?.authenticated, selectedSerial, selectedDeviceState]);
 
   const handleLogout = async () => {
     await api.logout().catch(() => {});
@@ -251,7 +275,11 @@ export default function App() {
   }
 
   return (
-    <div className={`min-h-screen h-screen flex flex-col overflow-hidden ${themeBg} text-slate-100`}>
+    <div
+      data-accent={settings.accentColor}
+      data-animations={settings.animationsEnabled ? 'on' : 'off'}
+      className={`min-h-screen h-screen flex flex-col overflow-hidden ${themeBg} text-slate-100`}
+    >
       <TitleBar
         operatorName={session.authenticated ? session.username : null}
         connectedModel={deviceDetails ? `${deviceDetails.name} · ${deviceDetails.androidVersion}` : null}
@@ -278,7 +306,7 @@ export default function App() {
             devices={adbDevices}
             selectedSerial={selectedSerial}
             onSelectSerial={setSelectedSerial}
-            onRefreshDevices={refreshDevices}
+            onRefreshDevices={() => refreshDevices(true)}
             refreshing={loadingDevices}
             compactMode={compactMode}
           />
@@ -289,6 +317,7 @@ export default function App() {
                 {activeSection === 'dashboard' ? (
                   <DashboardView
                     adbAvailable={adbAvailable}
+                    fastbootAvailable={fastbootAvailable}
                     adbError={adbError}
                     adbDevices={adbDevices}
                     fastbootDevices={fastbootDevices}
@@ -309,13 +338,17 @@ export default function App() {
                   <DeviceInfoView
                     deviceDetails={deviceDetails}
                     loading={loadingDevices}
-                    onRefresh={refreshDevices}
+                    onRefresh={() => refreshDevices(true)}
                     onNotify={notify}
                   />
                 ) : null}
 
                 {activeSection === 'root-modules' ? (
-                  <RootModulesView selectedSerial={selectedSerial} onNotify={notify} />
+                  <RootModulesView
+                    selectedSerial={selectedSerial}
+                    defaultDestination={settings.defaultTransferDest}
+                    onNotify={notify}
+                  />
                 ) : null}
 
                 {activeSection === 'file-transfer' ? (
@@ -327,7 +360,7 @@ export default function App() {
                 ) : null}
 
                 {activeSection === 'drivers-tools' ? (
-                  <DriversToolsView onNavigate={setActiveSection} />
+                  <DriversToolsView onNavigate={setActiveSection} onNotify={notify} />
                 ) : null}
 
                 {activeSection === 'partition-manager' ? (
@@ -367,6 +400,7 @@ export default function App() {
                 {activeSection === 'terminal' ? (
                   <TerminalView
                     logs={logs}
+                    onNotify={notify}
                     onClearLogs={async () => {
                       await api.clearLogs();
                       const res = await api.getLogs();
@@ -378,6 +412,7 @@ export default function App() {
                 {activeSection === 'history' ? (
                   <HistoryView
                     history={history}
+                    onNotify={notify}
                     onClearHistory={async () => {
                       await api.clearHistory();
                       await refreshHistory();
@@ -404,6 +439,7 @@ export default function App() {
                 <TerminalView
                   compact
                   logs={logs}
+                  onNotify={notify}
                   onClearLogs={async () => {
                     await api.clearLogs();
                     const res = await api.getLogs();

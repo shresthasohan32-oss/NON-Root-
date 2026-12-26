@@ -6,9 +6,10 @@ import { getMemoryToken } from '../../lib/api';
 interface HistoryViewProps {
   history: OperationRecord[];
   onClearHistory: () => Promise<void>;
+  onNotify?: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
-export function HistoryView({ history, onClearHistory }: HistoryViewProps) {
+export function HistoryView({ history, onClearHistory, onNotify }: HistoryViewProps) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | OperationRecord['status']>('all');
 
@@ -28,23 +29,31 @@ export function HistoryView({ history, onClearHistory }: HistoryViewProps) {
   }, [history, search, statusFilter]);
 
   const handleExportTxt = async () => {
-    const token = getMemoryToken();
-    const res = await fetch('/api/history/export', {
-      credentials: 'include',
-      headers: {
-        'X-Requested-With': 'KxnLy-Client',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) return;
-    const text = await res.text();
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kxnly-history-${new Date().toISOString().slice(0, 10)}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const token = getMemoryToken();
+      const res = await fetch('/api/history/export', {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'KxnLy-Client',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) {
+        onNotify?.('error', 'Export Failed', `Server returned status ${res.status}.`);
+        return;
+      }
+      const text = await res.text();
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kxnly-history-${new Date().toISOString().slice(0, 10)}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify?.('success', 'History Exported', 'Saved operation history as TXT.');
+    } catch (err) {
+      onNotify?.('error', 'Export Failed', (err as Error).message);
+    }
   };
 
   return (

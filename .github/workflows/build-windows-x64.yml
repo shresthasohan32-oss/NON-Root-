@@ -34,6 +34,37 @@ jobs:
       - name: Lint frontend TypeScript
         run: npm run lint
 
+      - name: Bundle Official ADB, Fastboot & Scrcpy (Windows x64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force -Path "resources/platform-tools" | Out-Null
+          New-Item -ItemType Directory -Force -Path "resources/scrcpy" | Out-Null
+
+          # 1. Google Android SDK Platform Tools (adb.exe, fastboot.exe)
+          $ptZip = "platform-tools-latest-windows.zip"
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/platform-tools-latest-windows.zip" -OutFile $ptZip
+          Expand-Archive -Path $ptZip -DestinationPath "resources/_pt_tmp" -Force
+          Copy-Item -Path "resources/_pt_tmp/platform-tools/*" -Destination "resources/platform-tools" -Recurse -Force
+          Remove-Item -Path $ptZip, "resources/_pt_tmp" -Recurse -Force
+
+          # 2. Genymobile Scrcpy (Windows x64)
+          $release = Invoke-RestMethod -Uri "https://api.github.com/repos/Genymobile/scrcpy/releases/latest" -Headers @{ "User-Agent" = "KxnLy-Builder" }
+          $asset = $release.assets | Where-Object { $_.name -match '^scrcpy-win64-.*\.zip$' } | Select-Object -First 1
+          if (-not $asset) { throw "Could not locate scrcpy-win64 release archive." }
+          $scZip = "scrcpy-win64.zip"
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $scZip
+          Expand-Archive -Path $scZip -DestinationPath "resources/_sc_tmp" -Force
+          $innerDir = Get-ChildItem -Path "resources/_sc_tmp" -Directory | Select-Object -First 1
+          Copy-Item -Path "$($innerDir.FullName)/*" -Destination "resources/scrcpy" -Recurse -Force
+          Remove-Item -Path $scZip, "resources/_sc_tmp" -Recurse -Force
+
+          # Verify required executables exist
+          foreach ($bin in @("resources/platform-tools/adb.exe", "resources/platform-tools/fastboot.exe", "resources/scrcpy/scrcpy.exe")) {
+            if (-not (Test-Path $bin)) { throw "Missing bundled binary: $bin" }
+          }
+          Write-Host "Successfully bundled adb.exe, fastboot.exe, and scrcpy.exe"
+
       - name: Build Windows x64 Installer & Portable EXE
         run: npm run dist:win
 

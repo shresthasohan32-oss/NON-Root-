@@ -89,6 +89,16 @@ export async function startScrcpyMirroring(
     }
   });
 
+  child.on('error', (err) => {
+    lastError = err.message || 'Failed to launch Scrcpy executable.';
+    emitLog('error', 'Scrcpy', lastError);
+    if (activeProcess === child) {
+      activeProcess = null;
+      activeSerial = null;
+      startedAt = null;
+    }
+  });
+
   child.on('close', (code) => {
     const dur = Date.now() - startMs;
     emitLog(
@@ -105,9 +115,11 @@ export async function startScrcpyMirroring(
       errorMessage: code === 0 ? null : lastError,
       durationMs: dur,
     });
-    activeProcess = null;
-    activeSerial = null;
-    startedAt = null;
+    if (activeProcess === child) {
+      activeProcess = null;
+      activeSerial = null;
+      startedAt = null;
+    }
   });
 
   return getScrcpyStatus();
@@ -115,7 +127,11 @@ export async function startScrcpyMirroring(
 
 export async function stopScrcpyMirroring(): Promise<ScrcpyStatus> {
   if (activeProcess && activeProcess.exitCode === null) {
-    activeProcess.kill('SIGTERM');
+    try {
+      activeProcess.kill();
+    } catch {
+      // process already exiting
+    }
     emitLog('info', 'Scrcpy', 'Termination signal sent to Scrcpy process.');
   }
   activeProcess = null;

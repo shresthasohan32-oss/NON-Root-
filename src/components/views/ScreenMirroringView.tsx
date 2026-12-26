@@ -24,17 +24,40 @@ export function ScreenMirroringView({
   const [stayAwake, setStayAwake] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const loadStatus = async () => {
+  useEffect(() => {
+    setMaxSize(settings.scrcpyMaxSize);
+    setMaxFps(settings.scrcpyMaxFps);
+    setBitRate(settings.scrcpyBitRate);
+    setWindowWidth(settings.scrcpyWindowWidth);
+    setWindowHeight(settings.scrcpyWindowHeight);
+  }, [
+    settings.scrcpyMaxSize,
+    settings.scrcpyMaxFps,
+    settings.scrcpyBitRate,
+    settings.scrcpyWindowWidth,
+    settings.scrcpyWindowHeight,
+  ]);
+
+  const loadStatus = async (manual = false) => {
     try {
       const s = await api.getScrcpyStatus();
       setStatus(s);
-    } catch {
-      // handled
+      if (manual) {
+        onNotify(
+          s.available ? 'success' : 'warning',
+          s.available ? 'Scrcpy Ready' : 'Scrcpy Not Found',
+          s.resolvedPath || 'Check Drivers & Tools or Settings.'
+        );
+      }
+    } catch (err) {
+      if (manual) {
+        onNotify('error', 'Scrcpy Check Failed', (err as Error).message);
+      }
     }
   };
 
   useEffect(() => {
-    loadStatus();
+    void loadStatus(false);
   }, []);
 
   const handleLaunch = async () => {
@@ -88,7 +111,7 @@ export function ScreenMirroringView({
         <div className="flex items-center gap-2.5">
           <button
             type="button"
-            onClick={loadStatus}
+            onClick={() => void loadStatus(true)}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-purple-600/20 border border-purple-400/30 text-xs font-medium text-white cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />

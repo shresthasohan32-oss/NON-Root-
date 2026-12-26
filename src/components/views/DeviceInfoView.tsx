@@ -29,9 +29,13 @@ export function DeviceInfoView({
 
   const copySummary = async () => {
     if (!deviceDetails) return;
-    const text = JSON.stringify(deviceDetails, null, 2);
-    await navigator.clipboard.writeText(text);
-    onNotify('success', 'Copied Device Profile', 'Full device telemetry copied to clipboard.');
+    try {
+      const text = JSON.stringify(deviceDetails, null, 2);
+      await navigator.clipboard.writeText(text);
+      onNotify('success', 'Copied Device Profile', 'Full device telemetry copied to clipboard.');
+    } catch {
+      onNotify('error', 'Clipboard Blocked', 'Browser blocked clipboard access in this context.');
+    }
   };
 
   if (!deviceDetails) {

@@ -1,4 +1,4 @@
-import { type ChangeEvent, useState } from 'react';
+import { type ChangeEvent, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,16 +12,27 @@ import { api } from '../../lib/api';
 
 interface RootModulesViewProps {
   selectedSerial: string | null;
+  defaultDestination?: string;
   onNotify: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
-export function RootModulesView({ selectedSerial, onNotify }: RootModulesViewProps) {
+export function RootModulesView({
+  selectedSerial,
+  defaultDestination = '/sdcard/Download/',
+  onNotify,
+}: RootModulesViewProps) {
   const [detecting, setDetecting] = useState(false);
   const [rootResult, setRootResult] = useState<RootDetectionResult | null>(null);
   const [inspecting, setInspecting] = useState(false);
   const [moduleInfo, setModuleInfo] = useState<ModuleZipInspection | null>(null);
   const [transferring, setTransferring] = useState(false);
-  const [transferDest, setTransferDest] = useState('/sdcard/Download/');
+  const [transferDest, setTransferDest] = useState(defaultDestination);
+
+  useEffect(() => {
+    if (defaultDestination) {
+      setTransferDest(defaultDestination);
+    }
+  }, [defaultDestination]);
 
   const handleDetectRoot = async () => {
     if (!selectedSerial) {

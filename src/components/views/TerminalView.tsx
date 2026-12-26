@@ -7,9 +7,10 @@ interface TerminalViewProps {
   logs: LogEntry[];
   onClearLogs: () => Promise<void>;
   compact?: boolean;
+  onNotify?: (type: 'success' | 'error' | 'info' | 'warning', title: string, message?: string) => void;
 }
 
-export function TerminalView({ logs, onClearLogs, compact }: TerminalViewProps) {
+export function TerminalView({ logs, onClearLogs, compact, onNotify }: TerminalViewProps) {
   const [autoScroll, setAutoScroll] = useState(true);
   const [filterLevel, setFilterLevel] = useState<'all' | LogEntry['level']>('all');
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -24,23 +25,31 @@ export function TerminalView({ logs, onClearLogs, compact }: TerminalViewProps) 
   }, [visibleLogs.length, autoScroll]);
 
   const handleExportTxt = async () => {
-    const token = getMemoryToken();
-    const res = await fetch('/api/logs/export', {
-      credentials: 'include',
-      headers: {
-        'X-Requested-With': 'KxnLy-Client',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (!res.ok) return;
-    const text = await res.text();
-    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kxnly-logs-${new Date().toISOString().slice(0, 10)}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    try {
+      const token = getMemoryToken();
+      const res = await fetch('/api/logs/export', {
+        credentials: 'include',
+        headers: {
+          'X-Requested-With': 'KxnLy-Client',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) {
+        onNotify?.('error', 'Export Failed', `Server returned status ${res.status}.`);
+        return;
+      }
+      const text = await res.text();
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kxnly-logs-${new Date().toISOString().slice(0, 10)}.txt`;
+      a.click();
+      URL.revokeObjectURL(url);
+      onNotify?.('success', 'Logs Exported', 'Saved terminal logs as TXT.');
+    } catch (err) {
+      onNotify?.('error', 'Export Failed', (err as Error).message);
+    }
   };
 
   const levelColor = (level: LogEntry['level']) => {
