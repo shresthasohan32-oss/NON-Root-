@@ -26,10 +26,7 @@ jobs:
           cache: "npm"
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
-
-      - name: Install Electron & electron-builder (Windows x64)
-        run: npm install --save-dev --no-audit --no-fund electron@35 electron-builder@25
+        run: npm ci --no-audit --no-fund
 
       - name: Lint frontend TypeScript
         run: npm run lint
